@@ -78,6 +78,7 @@ class _AllBillsScreenState extends State<AllBillsScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab_all_bills',
         onPressed: () => Navigator.pushNamed(context, AppRoutes.addBill),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

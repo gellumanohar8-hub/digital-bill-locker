@@ -40,6 +40,7 @@ class _AllEmisScreenState extends State<AllEmisScreen> {
         title: const Text('Loans & EMIs'),
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab_all_emis',
         onPressed: () => Navigator.pushNamed(context, AppRoutes.addEmi),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,

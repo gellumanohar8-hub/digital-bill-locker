@@ -109,6 +109,9 @@ class AuthProvider with ChangeNotifier {
     if (str.contains('Email not confirmed') || str.contains('email_not_confirmed')) {
       return 'Email is not confirmed yet. Turn OFF "Confirm email" in Supabase Auth settings to log in immediately.';
     }
+    if (str.contains('email_address_invalid')) {
+      return 'Please enter a real, valid email address to receive a reset link.';
+    }
     return str.replaceAll('Exception: ', '').replaceAll('AuthApiException(message: ', '').replaceAll(')', '');
   }
 
@@ -132,7 +135,7 @@ class AuthProvider with ChangeNotifier {
       await _authService.sendPasswordReset(email);
       return true;
     } catch (e) {
-      _errorMessage = e.toString().replaceAll('Exception: ', '');
+      _errorMessage = _cleanAuthErrorMessage(e);
       notifyListeners();
       return false;
     }

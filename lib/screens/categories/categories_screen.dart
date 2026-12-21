@@ -107,6 +107,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     return Scaffold(
       appBar: AppBar(title: const Text('Categories')),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'fab_categories',
         onPressed: () => Navigator.pushNamed(context, AppRoutes.addCategory),
         backgroundColor: AppColors.primary,
         foregroundColor: Colors.white,
