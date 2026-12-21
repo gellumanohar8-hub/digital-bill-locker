@@ -37,23 +37,27 @@ class Validators {
     return null;
   }
 
-  static String? validateTotalAmount(String? value) {
+  static String? validatePositiveAmount(String? value, String fieldName) {
     if (value == null || value.trim().isEmpty) {
-      return 'Total amount is required';
+      return '$fieldName is required';
     }
     final amount = double.tryParse(value.trim());
     if (amount == null) {
       return 'Enter a valid number';
     }
     if (amount <= 0) {
-      return 'Total amount must be greater than zero';
+      return '$fieldName must be greater than zero';
     }
     return null;
   }
 
+  static String? validateTotalAmount(String? value) {
+    return validatePositiveAmount(value, 'Total amount');
+  }
+
   static String? validatePaidAmount(String? value, double totalAmount) {
     if (value == null || value.trim().isEmpty) {
-      return null; // Defaults to 0
+      return null;
     }
     final amount = double.tryParse(value.trim());
     if (amount == null) {
@@ -64,6 +68,17 @@ class Validators {
     }
     if (amount > totalAmount) {
       return 'Paid amount cannot exceed total bill amount';
+    }
+    return null;
+  }
+
+  static String? validatePositiveInteger(String? value, String fieldName) {
+    if (value == null || value.trim().isEmpty) {
+      return '$fieldName is required';
+    }
+    final number = int.tryParse(value.trim());
+    if (number == null || number <= 0) {
+      return '$fieldName must be greater than zero';
     }
     return null;
   }

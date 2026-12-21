@@ -1,4 +1,5 @@
 import 'dart:typed_data';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:provider/provider.dart';
@@ -22,22 +23,29 @@ class _AddBillScreenState extends State<AddBillScreen> {
   final _formKey = GlobalKey<FormState>();
   final _billNameController = TextEditingController();
   final _vendorController = TextEditingController();
+  final _billNumberController = TextEditingController();
   final _totalAmountController = TextEditingController();
   final _paidAmountController = TextEditingController(text: '0');
   final _descriptionController = TextEditingController();
 
   DateTime _selectedDate = DateTime.now();
+  DateTime? _dueDate;
   String? _selectedCategoryId;
+  bool _isFavorite = false;
+
   Uint8List? _selectedImageBytes;
   String? _selectedImageName;
-  bool _isSubmitting = false;
+  Uint8List? _selectedPdfBytes;
+  String? _selectedPdfName;
 
+  bool _isSubmitting = false;
   final ImagePicker _picker = ImagePicker();
 
   @override
   void dispose() {
     _billNameController.dispose();
     _vendorController.dispose();
+    _billNumberController.dispose();
     _totalAmountController.dispose();
     _paidAmountController.dispose();
     _descriptionController.dispose();
@@ -50,7 +58,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
         source: source,
         maxWidth: 1600,
         maxHeight: 1600,
-        imageQuality: 85, // Automatic compression for performance
+        imageQuality: 85,
       );
       if (picked != null) {
         final bytes = await picked.readAsBytes();
@@ -60,8 +68,33 @@ class _AddBillScreenState extends State<AddBillScreen> {
         });
       }
     } catch (e) {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Failed to pick image: $e')),
+      );
+    }
+  }
+
+  Future<void> _pickPdf() async {
+    try {
+      final result = await FilePicker.platform.pickFiles(
+        type: FileType.custom,
+        allowedExtensions: ['pdf'],
+        withData: true,
+      );
+      if (result != null && result.files.isNotEmpty) {
+        final file = result.files.first;
+        if (file.bytes != null) {
+          setState(() {
+            _selectedPdfBytes = file.bytes;
+            _selectedPdfName = file.name;
+          });
+        }
+      }
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Failed to pick PDF: $e')),
       );
     }
   }
@@ -70,21 +103,21 @@ class _AddBillScreenState extends State<AddBillScreen> {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+        borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
       ),
       builder: (context) => SafeArea(
         child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 16),
+          padding: const EdgeInsets.symmetric(vertical: 12),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
               const Text(
-                'Upload Bill Photograph',
+                'Add Bill Photograph (Optional)',
                 style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
               ),
-              const SizedBox(height: 16),
+              const SizedBox(height: 12),
               ListTile(
-                leading: const Icon(Icons.camera_alt_rounded, color: AppColors.primary),
+                leading: const Icon(Icons.camera_alt_outlined, color: AppColors.primary),
                 title: const Text('Capture from Camera'),
                 onTap: () {
                   Navigator.pop(context);
@@ -92,7 +125,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                 },
               ),
               ListTile(
-                leading: const Icon(Icons.photo_library_rounded, color: AppColors.secondary),
+                leading: const Icon(Icons.photo_library_outlined, color: AppColors.secondary),
                 title: const Text('Choose from Gallery'),
                 onTap: () {
                   Navigator.pop(context);
@@ -113,8 +146,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
     final createdName = await showDialog<String>(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Create New Category', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+        title: const Text('Create New Category'),
         content: Form(
           key: formKey,
           child: TextFormField(
@@ -132,15 +164,15 @@ class _AddBillScreenState extends State<AddBillScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
             onPressed: () {
               if (!formKey.currentState!.validate()) return;
               Navigator.pop(dialogCtx, nameController.text.trim());
             },
-            child: const Text('Create', style: TextStyle(color: Colors.white)),
+            child: const Text('Create'),
           ),
         ],
       ),
@@ -178,29 +210,25 @@ class _AddBillScreenState extends State<AddBillScreen> {
     }
   }
 
-  Future<void> _selectDate() async {
+  Future<void> _selectDate({required bool isDue}) async {
     final picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
+      initialDate: isDue ? (_dueDate ?? DateTime.now().add(const Duration(days: 7))) : _selectedDate,
       firstDate: DateTime(2000),
-      lastDate: DateTime.now().add(const Duration(days: 365)),
+      lastDate: DateTime(2100),
     );
     if (picked != null) {
-      setState(() => _selectedDate = picked);
+      setState(() {
+        if (isDue) {
+          _dueDate = picked;
+        } else {
+          _selectedDate = picked;
+        }
+      });
     }
   }
 
   Future<void> _handleSubmit() async {
-    if (_selectedImageBytes == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('Please capture or select a photograph of your bill.'),
-          backgroundColor: AppColors.unpaid,
-        ),
-      );
-      return;
-    }
-
     if (!_formKey.currentState!.validate()) return;
 
     final authProvider = Provider.of<AuthProvider>(context, listen: false);
@@ -222,14 +250,19 @@ class _AddBillScreenState extends State<AddBillScreen> {
     final success = await billProvider.createBill(
       userId: user.id,
       billName: _billNameController.text.trim(),
-      imageBytes: _selectedImageBytes!,
-      imageName: _selectedImageName ?? 'bill.jpg',
+      imageBytes: _selectedImageBytes,
+      imageName: _selectedImageName,
+      attachmentBytes: _selectedPdfBytes,
+      attachmentName: _selectedPdfName,
       billDate: _selectedDate,
+      dueDate: _dueDate,
       totalAmount: total,
       paidAmount: paid,
       categoryId: _selectedCategoryId,
       vendorName: _vendorController.text.trim(),
+      billNumber: _billNumberController.text.trim(),
       description: _descriptionController.text.trim(),
+      isFavorite: _isFavorite,
     );
 
     if (!mounted) return;
@@ -246,7 +279,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
     } else {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(billProvider.errorMessage ?? 'Failed to save bill. Please try again.'),
+          content: Text(billProvider.errorMessage ?? 'Failed to save bill.'),
           backgroundColor: AppColors.unpaid,
         ),
       );
@@ -258,11 +291,18 @@ class _AddBillScreenState extends State<AddBillScreen> {
     final categoryProvider = context.watch<CategoryProvider>();
 
     return Scaffold(
-      backgroundColor: AppColors.background,
       appBar: AppBar(
-        title: const Text('Add New Bill', style: TextStyle(fontWeight: FontWeight.w700)),
-        backgroundColor: Colors.white,
-        elevation: 0,
+        title: const Text('Add New Bill'),
+        actions: [
+          IconButton(
+            icon: Icon(
+              _isFavorite ? Icons.star_rounded : Icons.star_outline_rounded,
+              color: _isFavorite ? AppColors.partiallyPaid : null,
+            ),
+            tooltip: 'Mark as Favorite',
+            onPressed: () => setState(() => _isFavorite = !_isFavorite),
+          ),
+        ],
       ),
       body: SingleChildScrollView(
         padding: const EdgeInsets.all(20),
@@ -271,95 +311,11 @@ class _AddBillScreenState extends State<AddBillScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Image Picker Section
-              const Text(
-                'Bill Photograph *',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-              ),
-              const SizedBox(height: 8),
-
-              if (_selectedImageBytes == null)
-                InkWell(
-                  onTap: _showImageSourceDialog,
-                  borderRadius: BorderRadius.circular(16),
-                  child: Container(
-                    width: double.infinity,
-                    height: 180,
-                    decoration: BoxDecoration(
-                      color: Colors.white,
-                      borderRadius: BorderRadius.circular(16),
-                      border: Border.all(color: AppColors.secondary, style: BorderStyle.solid, width: 1.5),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(16),
-                          decoration: BoxDecoration(
-                            color: AppColors.secondary.withOpacity(0.1),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.add_a_photo_outlined, size: 36, color: AppColors.secondary),
-                        ),
-                        const SizedBox(height: 12),
-                        const Text(
-                          'Tap to capture or upload bill photo',
-                          style: TextStyle(fontWeight: FontWeight.w600, color: AppColors.primary, fontSize: 14),
-                        ),
-                        const SizedBox(height: 4),
-                        const Text(
-                          'Camera or Gallery',
-                          style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                        ),
-                      ],
-                    ),
-                  ),
-                )
-              else
-                Stack(
-                  children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(16),
-                      child: Image.memory(
-                        _selectedImageBytes!,
-                        width: double.infinity,
-                        height: 220,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    Positioned(
-                      top: 10,
-                      right: 10,
-                      child: Row(
-                        children: [
-                          IconButton.filled(
-                            style: IconButton.styleFrom(backgroundColor: Colors.white),
-                            icon: const Icon(Icons.refresh_rounded, color: AppColors.primary),
-                            onPressed: _showImageSourceDialog,
-                          ),
-                          const SizedBox(width: 6),
-                          IconButton.filled(
-                            style: IconButton.styleFrom(backgroundColor: Colors.white),
-                            icon: const Icon(Icons.close_rounded, color: AppColors.unpaid),
-                            onPressed: () => setState(() {
-                              _selectedImageBytes = null;
-                              _selectedImageName = null;
-                            }),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-
-              const SizedBox(height: 20),
-
-              // Bill Name
               CustomTextField(
                 controller: _billNameController,
                 label: 'Bill Name *',
-                hint: 'e.g. Grocery March, Tractor Diesel',
-                prefixIcon: Icons.receipt_outlined,
+                hint: 'e.g. Electricity Bill, Tractor Diesel',
+                prefixIcon: Icons.receipt_long_outlined,
                 validator: (v) => Validators.validateRequired(v, 'Bill name'),
               ),
               const SizedBox(height: 16),
@@ -370,7 +326,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                 children: [
                   const Text(
                     'Category *',
-                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
+                    style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
                   ),
                   TextButton.icon(
                     onPressed: _showCreateCategoryDialog,
@@ -380,7 +336,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                       style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: AppColors.secondary),
                     ),
                     style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 0),
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
                       minimumSize: Size.zero,
                       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     ),
@@ -392,10 +348,8 @@ class _AddBillScreenState extends State<AddBillScreen> {
                 value: _selectedCategoryId,
                 decoration: InputDecoration(
                   filled: true,
-                  fillColor: Colors.white,
-                  contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
-                  enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(12), borderSide: const BorderSide(color: AppColors.border)),
+                  contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+                  border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
                 ),
                 hint: const Text('Select Category', style: TextStyle(color: AppColors.textMuted, fontSize: 14)),
                 validator: (val) => val == null ? 'Please select a category' : null,
@@ -409,42 +363,26 @@ class _AddBillScreenState extends State<AddBillScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Bill Date
-              const Text(
-                'Bill Date *',
-                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600, color: AppColors.textPrimary),
-              ),
-              const SizedBox(height: 6),
-              InkWell(
-                onTap: _selectDate,
-                borderRadius: BorderRadius.circular(12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(12),
-                    border: Border.all(color: AppColors.border),
+              // Dates Row
+              Row(
+                children: [
+                  Expanded(
+                    child: _buildDateTile(
+                      label: 'Bill Date *',
+                      value: Formatters.formatDate(_selectedDate),
+                      onTap: () => _selectDate(isDue: false),
+                    ),
                   ),
-                  child: Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
-                      Text(
-                        Formatters.formatDate(_selectedDate),
-                        style: const TextStyle(fontSize: 15, color: AppColors.textPrimary),
-                      ),
-                      const Icon(Icons.calendar_today_rounded, size: 20, color: AppColors.textSecondary),
-                    ],
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _buildDateTile(
+                      label: 'Due Date (Optional)',
+                      value: _dueDate != null ? Formatters.formatDate(_dueDate!) : 'No due date',
+                      onTap: () => _selectDate(isDue: true),
+                      onClear: _dueDate != null ? () => setState(() => _dueDate = null) : null,
+                    ),
                   ),
-                ),
-              ),
-              const SizedBox(height: 16),
-
-              // Vendor / Shop Name (Optional)
-              CustomTextField(
-                controller: _vendorController,
-                label: 'Vendor / Shop Name (Optional)',
-                hint: 'e.g. Ramesh Fertilisers, DMart',
-                prefixIcon: Icons.store_outlined,
+                ],
               ),
               const SizedBox(height: 16),
 
@@ -468,7 +406,7 @@ class _AddBillScreenState extends State<AddBillScreen> {
                       controller: _paidAmountController,
                       label: 'Paid Amount (₹)',
                       hint: '0.00',
-                      prefixIcon: Icons.check_circle_outline,
+                      prefixIcon: Icons.check_circle_outline_rounded,
                       keyboardType: const TextInputType.numberWithOptions(decimal: true),
                       validator: (v) {
                         final total = double.tryParse(_totalAmountController.text.trim()) ?? 0.0;
@@ -480,20 +418,127 @@ class _AddBillScreenState extends State<AddBillScreen> {
               ),
               const SizedBox(height: 16),
 
-              // Description (Optional)
+              Row(
+                children: [
+                  Expanded(
+                    child: CustomTextField(
+                      controller: _vendorController,
+                      label: 'Vendor / Shop (Opt.)',
+                      hint: 'e.g. DMart, BESCOM',
+                      prefixIcon: Icons.store_outlined,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: CustomTextField(
+                      controller: _billNumberController,
+                      label: 'Bill Number (Opt.)',
+                      hint: 'INV-001',
+                      prefixIcon: Icons.tag_rounded,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+
               CustomTextField(
                 controller: _descriptionController,
                 label: 'Description / Notes (Optional)',
-                hint: 'Warranty information, serial number or any note...',
-                maxLines: 3,
+                hint: 'Warranty details, serial number, or note...',
+                maxLines: 2,
                 prefixIcon: Icons.notes_rounded,
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 20),
 
-              // Save Button
+              // Optional Bill Photo
+              const Text(
+                'Bill Photograph (Optional)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              if (_selectedImageBytes == null)
+                OutlinedButton.icon(
+                  onPressed: _showImageSourceDialog,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 50),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.add_a_photo_outlined),
+                  label: const Text('Add Photo from Camera or Gallery (Optional)'),
+                )
+              else
+                Stack(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: Image.memory(
+                        _selectedImageBytes!,
+                        width: double.infinity,
+                        height: 180,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    Positioned(
+                      top: 8,
+                      right: 8,
+                      child: Row(
+                        children: [
+                          IconButton.filled(
+                            style: IconButton.styleFrom(backgroundColor: Colors.white),
+                            icon: const Icon(Icons.refresh_rounded, color: AppColors.primary),
+                            onPressed: _showImageSourceDialog,
+                          ),
+                          const SizedBox(width: 6),
+                          IconButton.filled(
+                            style: IconButton.styleFrom(backgroundColor: Colors.white),
+                            icon: const Icon(Icons.close_rounded, color: AppColors.unpaid),
+                            onPressed: () => setState(() {
+                              _selectedImageBytes = null;
+                              _selectedImageName = null;
+                            }),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              const SizedBox(height: 14),
+
+              // Optional PDF Attachment
+              const Text(
+                'PDF Document Attachment (Optional)',
+                style: TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
+              ),
+              const SizedBox(height: 8),
+              if (_selectedPdfBytes == null)
+                OutlinedButton.icon(
+                  onPressed: _pickPdf,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(double.infinity, 48),
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                  ),
+                  icon: const Icon(Icons.picture_as_pdf_outlined, color: AppColors.unpaid),
+                  label: const Text('Attach PDF Receipt (Optional)'),
+                )
+              else
+                Card(
+                  child: ListTile(
+                    leading: const Icon(Icons.picture_as_pdf_rounded, color: AppColors.unpaid),
+                    title: Text(_selectedPdfName ?? 'document.pdf', overflow: TextOverflow.ellipsis),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.close_rounded, color: AppColors.unpaid),
+                      onPressed: () => setState(() {
+                        _selectedPdfBytes = null;
+                        _selectedPdfName = null;
+                      }),
+                    ),
+                  ),
+                ),
+
+              const SizedBox(height: 28),
               CustomButton(
-                text: 'Save Bill to Locker',
-                icon: Icons.lock_outline_rounded,
+                text: 'Save Bill',
+                icon: Icons.check_rounded,
                 isLoading: _isSubmitting,
                 onPressed: _handleSubmit,
               ),
@@ -502,6 +547,47 @@ class _AddBillScreenState extends State<AddBillScreen> {
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildDateTile({
+    required String label,
+    required String value,
+    required VoidCallback onTap,
+    VoidCallback? onClear,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+        const SizedBox(height: 6),
+        InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(12),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 14),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: AppColors.border),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Flexible(
+                  child: Text(value, style: const TextStyle(fontSize: 13), overflow: TextOverflow.ellipsis),
+                ),
+                if (onClear != null)
+                  GestureDetector(
+                    onTap: onClear,
+                    child: const Icon(Icons.close_rounded, size: 16, color: AppColors.textMuted),
+                  )
+                else
+                  const Icon(Icons.calendar_today_rounded, size: 18, color: AppColors.textSecondary),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

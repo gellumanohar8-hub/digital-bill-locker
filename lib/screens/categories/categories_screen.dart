@@ -29,8 +29,7 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: const Text('Edit Category', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 18)),
+        title: const Text('Edit Category'),
         content: Form(
           key: formKey,
           child: TextFormField(
@@ -46,17 +45,17 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.primary, foregroundColor: Colors.white),
             onPressed: () async {
               if (!formKey.currentState!.validate()) return;
               Navigator.pop(dialogCtx);
               final categoryProvider = Provider.of<CategoryProvider>(context, listen: false);
               await categoryProvider.updateCategory(id, controller.text.trim());
             },
-            child: const Text('Save', style: TextStyle(color: Colors.white)),
+            child: const Text('Save'),
           ),
         ],
       ),
@@ -67,35 +66,32 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
     showDialog(
       context: context,
       builder: (dialogCtx) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
-        title: Text('Delete "$name"?', style: const TextStyle(fontWeight: FontWeight.w700)),
+        title: Text('Delete "$name"?'),
         content: const Text(
-          'Any bills assigned to this category will NOT be deleted. They will simply be moved to unassigned so no bills are ever lost.',
+          'Any bills assigned to this category will NOT be deleted. They will simply become unassigned so no bills are lost.',
         ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogCtx),
-            child: const Text('Cancel', style: TextStyle(color: AppColors.textSecondary)),
+            child: const Text('Cancel'),
           ),
           ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: AppColors.unpaid),
+            style: ElevatedButton.styleFrom(backgroundColor: AppColors.unpaid, foregroundColor: Colors.white),
             onPressed: () async {
               Navigator.pop(dialogCtx);
               final categoryProvider = Provider.of<CategoryProvider>(context, listen: false);
               final success = await categoryProvider.deleteCategory(id);
               if (mounted) {
-                if (success) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Category deleted successfully')),
-                  );
-                } else {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(categoryProvider.errorMessage ?? 'Delete failed')),
-                  );
-                }
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(success
+                        ? 'Category deleted'
+                        : (categoryProvider.errorMessage ?? 'Delete failed')),
+                  ),
+                );
               }
             },
-            child: const Text('Delete', style: TextStyle(color: Colors.white)),
+            child: const Text('Delete'),
           ),
         ],
       ),
@@ -105,19 +101,17 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
   @override
   Widget build(BuildContext context) {
     final categoryProvider = context.watch<CategoryProvider>();
+    final billProvider = context.watch<BillProvider>();
+    final allBills = billProvider.allRawBills;
 
     return Scaffold(
-      backgroundColor: AppColors.background,
-      appBar: AppBar(
-        title: const Text('Categories', style: TextStyle(fontWeight: FontWeight.w700)),
-        backgroundColor: Colors.white,
-        elevation: 0,
-      ),
+      appBar: AppBar(title: const Text('Categories')),
       floatingActionButton: FloatingActionButton.extended(
         onPressed: () => Navigator.pushNamed(context, AppRoutes.addCategory),
         backgroundColor: AppColors.primary,
-        icon: const Icon(Icons.add, color: Colors.white),
-        label: const Text('New Category', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700)),
+        foregroundColor: Colors.white,
+        icon: const Icon(Icons.add_rounded),
+        label: const Text('New Category', style: TextStyle(fontWeight: FontWeight.w600)),
       ),
       body: categoryProvider.isLoading
           ? const Center(child: CircularProgressIndicator())
@@ -125,61 +119,58 @@ class _CategoriesScreenState extends State<CategoriesScreen> {
               ? EmptyStateWidget(
                   icon: Icons.category_outlined,
                   title: 'No Categories Available',
-                  description: 'Add custom categories to keep your bills organized.',
+                  description: 'Add custom categories to organize your bills.',
                   actionButtonText: 'Create Category',
                   onActionPressed: () => Navigator.pushNamed(context, AppRoutes.addCategory),
                 )
               : ListView.builder(
-                  padding: const EdgeInsets.all(16),
+                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
                   itemCount: categoryProvider.categories.length,
                   itemBuilder: (context, index) {
                     final cat = categoryProvider.categories[index];
+                    final billCount = allBills.where((b) => b.categoryId == cat.id).length;
+
                     return Card(
-                      elevation: 0,
                       margin: const EdgeInsets.only(bottom: 10),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(14),
-                        side: const BorderSide(color: AppColors.border),
-                      ),
-                      color: Colors.white,
                       child: ListTile(
                         leading: Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: cat.isDefault ? AppColors.primary.withOpacity(0.08) : AppColors.secondary.withOpacity(0.1),
+                            color: cat.isDefault
+                                ? AppColors.primary.withValues(alpha: 0.08)
+                                : AppColors.secondary.withValues(alpha: 0.1),
                             borderRadius: BorderRadius.circular(10),
                           ),
                           child: Icon(
-                            cat.isDefault ? Icons.folder_rounded : Icons.create_new_folder_outlined,
+                            cat.isDefault ? Icons.folder_outlined : Icons.create_new_folder_outlined,
                             color: cat.isDefault ? AppColors.primary : AppColors.secondary,
                             size: 22,
                           ),
                         ),
                         title: Text(
                           cat.name,
-                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15, color: AppColors.textPrimary),
+                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
                         ),
                         subtitle: Text(
-                          cat.isDefault ? 'Default system category' : 'Custom user category',
+                          '$billCount bill${billCount == 1 ? '' : 's'} • ${cat.isDefault ? 'Default' : 'Custom'}',
                           style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
                         ),
                         trailing: cat.isDefault
-                            ? const Icon(Icons.lock_outline, size: 18, color: AppColors.textMuted)
+                            ? const Icon(Icons.lock_outline_rounded, size: 18, color: AppColors.textMuted)
                             : Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: [
                                   IconButton(
-                                    icon: const Icon(Icons.edit_outlined, size: 20, color: AppColors.textSecondary),
+                                    icon: const Icon(Icons.edit_outlined, size: 20),
                                     onPressed: () => _showEditCategoryDialog(cat.id, cat.name),
                                   ),
                                   IconButton(
-                                    icon: const Icon(Icons.delete_outline, size: 20, color: AppColors.unpaid),
+                                    icon: const Icon(Icons.delete_outline_rounded, size: 20, color: AppColors.unpaid),
                                     onPressed: () => _confirmDeleteCategory(cat.id, cat.name),
                                   ),
                                 ],
                               ),
                         onTap: () {
-                          final billProvider = Provider.of<BillProvider>(context, listen: false);
                           billProvider.setCategoryFilter(cat.id);
                           Navigator.pushNamed(context, AppRoutes.allBills);
                         },

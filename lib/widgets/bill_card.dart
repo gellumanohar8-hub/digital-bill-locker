@@ -17,54 +17,53 @@ class BillCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final hasImage = bill.signedImageUrl != null && bill.signedImageUrl!.isNotEmpty;
+
     return Card(
-      elevation: 0,
-      margin: const EdgeInsets.only(bottom: 12),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
-      ),
-      color: Colors.white,
+      margin: const EdgeInsets.only(bottom: 10),
       child: InkWell(
         onTap: onTap,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(12),
         child: Padding(
           padding: const EdgeInsets.all(12),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              // Bill Image Thumbnail
+              // Thumbnail or Clean Document Placeholder
               ClipRRect(
-                borderRadius: BorderRadius.circular(12),
+                borderRadius: BorderRadius.circular(10),
                 child: Container(
-                  width: 72,
-                  height: 72,
-                  color: AppColors.background,
-                  child: bill.signedImageUrl != null && bill.signedImageUrl!.isNotEmpty
+                  width: 58,
+                  height: 58,
+                  color: isDark ? AppColors.darkSurface : AppColors.background,
+                  child: hasImage
                       ? CachedNetworkImage(
                           imageUrl: bill.signedImageUrl!,
                           fit: BoxFit.cover,
                           placeholder: (context, url) => const Center(
                             child: SizedBox(
-                              width: 20,
-                              height: 20,
+                              width: 18,
+                              height: 18,
                               child: CircularProgressIndicator(strokeWidth: 2),
                             ),
                           ),
                           errorWidget: (context, url, error) => const Icon(
-                            Icons.receipt_long_rounded,
-                            size: 32,
+                            Icons.description_outlined,
+                            size: 26,
                             color: AppColors.textMuted,
                           ),
                         )
-                      : const Icon(
-                          Icons.receipt_long_rounded,
-                          size: 32,
-                          color: AppColors.textMuted,
+                      : Icon(
+                          bill.hasAttachment
+                              ? Icons.picture_as_pdf_outlined
+                              : Icons.description_outlined,
+                          size: 26,
+                          color: bill.hasAttachment ? AppColors.unpaid : AppColors.secondary,
                         ),
                 ),
               ),
-              const SizedBox(width: 14),
+              const SizedBox(width: 12),
 
               // Bill Info
               Expanded(
@@ -72,20 +71,24 @@ class BillCard extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
+                        if (bill.isFavorite) ...[
+                          const Icon(Icons.star_rounded, size: 16, color: AppColors.partiallyPaid),
+                          const SizedBox(width: 4),
+                        ],
                         Expanded(
                           child: Text(
                             bill.billName,
-                            style: const TextStyle(
-                              fontSize: 16,
+                            style: TextStyle(
+                              fontSize: 15,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.textPrimary,
+                              color: isDark ? AppColors.darkTextPrimary : AppColors.textPrimary,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                           ),
                         ),
+                        const SizedBox(width: 6),
                         PaymentStatusBadge(status: bill.paymentStatus, compact: true),
                       ],
                     ),
@@ -95,77 +98,117 @@ class BillCard extends StatelessWidget {
                     Row(
                       children: [
                         if (bill.vendorName != null && bill.vendorName!.isNotEmpty) ...[
-                          const Icon(Icons.store_outlined, size: 14, color: AppColors.textSecondary),
-                          const SizedBox(width: 4),
+                          const Icon(Icons.store_outlined, size: 13, color: AppColors.textMuted),
+                          const SizedBox(width: 3),
                           Flexible(
                             child: Text(
                               bill.vendorName!,
-                              style: const TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                              ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
                           const SizedBox(width: 8),
                         ],
-                        if (bill.categoryName != null) ...[
+                        if (bill.categoryName != null)
                           Flexible(
                             child: Container(
                               padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                               decoration: BoxDecoration(
-                                color: AppColors.background,
+                                color: isDark ? AppColors.darkSurface : AppColors.background,
                                 borderRadius: BorderRadius.circular(6),
                               ),
                               child: Text(
                                 bill.categoryName!,
-                                style: const TextStyle(fontSize: 11, color: AppColors.textSecondary),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: isDark ? AppColors.darkTextSecondary : AppColors.textSecondary,
+                                ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ),
-                        ],
                       ],
                     ),
                     const SizedBox(height: 6),
 
-                    // Date & Amount
+                    // Date / Due Status & Amount
                     Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
-                        Text(
-                          Formatters.formatDate(bill.billDate),
-                          style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                        Row(
+                          children: [
+                            Text(
+                              Formatters.formatDate(bill.billDate),
+                              style: const TextStyle(fontSize: 12, color: AppColors.textMuted),
+                            ),
+                            if (bill.isOverdue) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: AppColors.unpaidLight,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  'OVERDUE',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.unpaid,
+                                  ),
+                                ),
+                              ),
+                            ] else if (bill.isDueToday) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+                                decoration: BoxDecoration(
+                                  color: AppColors.partiallyPaidLight,
+                                  borderRadius: BorderRadius.circular(4),
+                                ),
+                                child: const Text(
+                                  'DUE TODAY',
+                                  style: TextStyle(
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w700,
+                                    color: AppColors.partiallyPaid,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
-                        Text(
-                          Formatters.formatCurrency(bill.totalAmount),
-                          style: const TextStyle(
-                            fontSize: 16,
-                            fontWeight: FontWeight.w700,
-                            color: AppColors.primary,
-                          ),
+                        Column(
+                          crossAxisAlignment: CrossAxisAlignment.end,
+                          children: [
+                            Text(
+                              Formatters.formatCurrency(bill.totalAmount),
+                              style: TextStyle(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w700,
+                                color: isDark ? AppColors.darkTextPrimary : AppColors.primary,
+                              ),
+                            ),
+                            if (bill.paymentStatus != PaymentStatus.paid)
+                              Text(
+                                'Due: ${Formatters.formatCurrency(bill.remainingAmount)}',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: bill.paymentStatus == PaymentStatus.unpaid
+                                      ? AppColors.unpaid
+                                      : AppColors.partiallyPaid,
+                                ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
-
-                    // Outstanding highlight if not fully paid
-                    if (bill.paymentStatus != PaymentStatus.paid) ...[
-                      const SizedBox(height: 2),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.end,
-                        children: [
-                          Text(
-                            'Due: ${Formatters.formatCurrency(bill.remainingAmount)}',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: bill.paymentStatus == PaymentStatus.unpaid
-                                  ? AppColors.unpaid
-                                  : AppColors.partiallyPaid,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
                   ],
                 ),
               ),

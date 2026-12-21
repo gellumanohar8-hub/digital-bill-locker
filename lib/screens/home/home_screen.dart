@@ -3,11 +3,18 @@ import 'package:provider/provider.dart';
 import '../../providers/auth_provider.dart';
 import '../../providers/bill_provider.dart';
 import '../../providers/category_provider.dart';
+import '../../providers/emi_provider.dart';
 import '../../routes/app_routes.dart';
+import '../../services/notification_service.dart';
 import '../../utils/app_colors.dart';
 import '../../utils/formatters.dart';
 import '../../widgets/bill_card.dart';
+import '../../widgets/emi_card.dart';
 import '../../widgets/empty_state_widget.dart';
+import '../bills/all_bills_screen.dart';
+import '../calendar/calendar_screen.dart';
+import '../emis/all_emis_screen.dart';
+import '../profile/profile_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -17,6 +24,8 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  int _currentIndex = 0;
+
   @override
   void initState() {
     super.initState();
@@ -26,165 +35,336 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Future<void> _loadDashboardData() async {
+    final authProvider = Provider.of<AuthProvider>(context, listen: false);
     final billProvider = Provider.of<BillProvider>(context, listen: false);
     final categoryProvider = Provider.of<CategoryProvider>(context, listen: false);
+    final emiProvider = Provider.of<EmiProvider>(context, listen: false);
+
+    if (authProvider.currentUser != null) {
+      final prefs = await NotificationService().getPreferences(authProvider.currentUser!.id);
+      final enabled = prefs['reminders_enabled'] as bool? ?? true;
+      final days = prefs['default_reminder_days'] as int? ?? 1;
+      billProvider.updateReminderSettings(enabled: enabled, daysBefore: days);
+      emiProvider.updateReminderSettings(enabled: enabled, daysBefore: days);
+    }
+
     await Future.wait([
       billProvider.fetchBills(),
       categoryProvider.fetchCategories(),
+      emiProvider.fetchEmis(),
     ]);
   }
 
   @override
   Widget build(BuildContext context) {
-    final authProvider = context.watch<AuthProvider>();
-    final billProvider = context.watch<BillProvider>();
-    final userName = authProvider.currentUser?.fullName ?? 'User';
+    final pages = [
+      _DashboardTab(
+        onRefresh: _loadDashboardData,
+        onSwitchTab: (idx) => setState(() => _currentIndex = idx),
+      ),
+      const AllBillsScreen(),
+      const AllEmisScreen(),
+      const CalendarScreen(),
+      const ProfileScreen(),
+    ];
 
     return Scaffold(
-      backgroundColor: AppColors.background,
+      body: IndexedStack(
+        index: _currentIndex,
+        children: pages,
+      ),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: _currentIndex,
+        onDestinationSelected: (idx) => setState(() => _currentIndex = idx),
+        destinations: const [
+          NavigationDestination(
+            icon: Icon(Icons.home_outlined),
+            selectedIcon: Icon(Icons.home_rounded),
+            label: 'Home',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.receipt_long_outlined),
+            selectedIcon: Icon(Icons.receipt_long_rounded),
+            label: 'Bills',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.account_balance_outlined),
+            selectedIcon: Icon(Icons.account_balance_rounded),
+            label: 'EMIs',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.calendar_month_outlined),
+            selectedIcon: Icon(Icons.calendar_month_rounded),
+            label: 'Calendar',
+          ),
+          NavigationDestination(
+            icon: Icon(Icons.person_outline_rounded),
+            selectedIcon: Icon(Icons.person_rounded),
+            label: 'Profile',
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _DashboardTab extends StatelessWidget {
+  final Future<void> Function() onRefresh;
+  final ValueChanged<int> onSwitchTab;
+
+  const _DashboardTab({
+    required this.onRefresh,
+    required this.onSwitchTab,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final authProvider = context.watch<AuthProvider>();
+    final billProvider = context.watch<BillProvider>();
+    final emiProvider = context.watch<EmiProvider>();
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+
+    final userName = authProvider.currentUser?.fullName ?? 'User';
+    final overdueBills = billProvider.overdueBills;
+    final upcomingBills = billProvider.upcomingDueBills;
+    final overdueEmis = emiProvider.overdueEmis;
+    final activeEmis = emiProvider.activeEmis;
+    final alertCount = overdueBills.length + overdueEmis.length;
+
+    return Scaffold(
       appBar: AppBar(
-        backgroundColor: Colors.white,
-        elevation: 0,
-        title: Row(
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Container(
-              padding: const EdgeInsets.all(8),
-              decoration: BoxDecoration(
-                color: AppColors.primary.withOpacity(0.08),
-                borderRadius: BorderRadius.circular(10),
-              ),
-              child: const Icon(Icons.receipt_long_rounded, color: AppColors.primary, size: 24),
+            const Text(
+              'Digital Bill Locker',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: AppColors.textMuted),
             ),
-            const SizedBox(width: 12),
-            Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'Hello,',
-                  style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
-                ),
-                Text(
-                  userName,
-                  style: const TextStyle(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.textPrimary,
-                  ),
-                ),
-              ],
+            Text(
+              'Hello, $userName',
+              style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
             ),
           ],
         ),
         actions: [
           IconButton(
-            icon: const Icon(Icons.category_outlined, color: AppColors.textPrimary),
+            icon: Badge(
+              isLabelVisible: alertCount > 0,
+              label: Text('$alertCount'),
+              child: const Icon(Icons.notifications_outlined),
+            ),
+            tooltip: 'Reminders',
+            onPressed: () => Navigator.pushNamed(context, AppRoutes.notifications),
+          ),
+          IconButton(
+            icon: const Icon(Icons.category_outlined),
             tooltip: 'Categories',
             onPressed: () => Navigator.pushNamed(context, AppRoutes.categories),
           ),
-          IconButton(
-            icon: const Icon(Icons.person_outline_rounded, color: AppColors.textPrimary),
-            tooltip: 'Profile',
-            onPressed: () => Navigator.pushNamed(context, AppRoutes.profile),
-          ),
         ],
       ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: () => Navigator.pushNamed(context, AppRoutes.addBill),
-        backgroundColor: AppColors.primary,
-        icon: const Icon(Icons.add_a_photo_rounded, color: Colors.white),
-        label: const Text(
-          'Add Bill',
-          style: TextStyle(color: Colors.white, fontWeight: FontWeight.w700),
-        ),
-      ),
       body: RefreshIndicator(
-        onRefresh: _loadDashboardData,
+        onRefresh: onRefresh,
         color: AppColors.secondary,
         child: SingleChildScrollView(
           physics: const AlwaysScrollableScrollPhysics(),
-          padding: const EdgeInsets.all(16.0),
+          padding: const EdgeInsets.all(16),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              // Summary Banner
-              _buildSummaryCards(billProvider),
-              const SizedBox(height: 24),
+              // Clean Financial Summary Card
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
+                          const Text(
+                            'OVERVIEW',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: 0.8,
+                              color: AppColors.textMuted,
+                            ),
+                          ),
+                          Text(
+                            '${billProvider.totalBillCount} Bills • ${emiProvider.totalEmiCount} EMIs',
+                            style: const TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        Formatters.formatCurrency(billProvider.totalBillAmount),
+                        style: TextStyle(
+                          fontSize: 28,
+                          fontWeight: FontWeight.w800,
+                          color: isDark ? AppColors.darkTextPrimary : AppColors.primary,
+                        ),
+                      ),
+                      const Text(
+                        'Total Bill Amount',
+                        style: TextStyle(fontSize: 12, color: AppColors.textSecondary),
+                      ),
+                      const Divider(height: 24),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _summaryMetric(
+                              'Paid',
+                              Formatters.formatCurrency(billProvider.totalPaidAmount),
+                              AppColors.success,
+                            ),
+                          ),
+                          Expanded(
+                            child: _summaryMetric(
+                              'Outstanding',
+                              Formatters.formatCurrency(billProvider.totalOutstandingAmount),
+                              AppColors.unpaid,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: _summaryMetric(
+                              'Upcoming Due',
+                              '${upcomingBills.length + emiProvider.upcomingEmis.length}',
+                              AppColors.secondary,
+                            ),
+                          ),
+                          Expanded(
+                            child: _summaryMetric(
+                              'Overdue',
+                              '${overdueBills.length + overdueEmis.length}',
+                              AppColors.unpaid,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
 
-              // Categories Shortcuts
-              _buildCategoryShortcuts(context),
-              const SizedBox(height: 24),
-
-              // Recent Bills Header
+              // Quick Action Buttons
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  const Text(
-                    'Recently Added Bills',
-                    style: TextStyle(
-                      fontSize: 18,
-                      fontWeight: FontWeight.w700,
-                      color: AppColors.textPrimary,
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () => Navigator.pushNamed(context, AppRoutes.addBill),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: AppColors.primary,
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+                        elevation: 0,
+                      ),
+                      icon: const Icon(Icons.add_rounded, size: 20),
+                      label: const Text('Add Bill', style: TextStyle(fontWeight: FontWeight.w600)),
                     ),
                   ),
-                  TextButton(
-                    onPressed: () => Navigator.pushNamed(context, AppRoutes.allBills),
-                    child: const Text(
-                      'View All',
-                      style: TextStyle(
-                        color: AppColors.secondary,
-                        fontWeight: FontWeight.w700,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: () => Navigator.pushNamed(context, AppRoutes.addEmi),
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: AppColors.secondary,
+                        side: const BorderSide(color: AppColors.secondary),
+                        padding: const EdgeInsets.symmetric(vertical: 14),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
                       ),
+                      icon: const Icon(Icons.account_balance_outlined, size: 18),
+                      label: const Text('Add EMI', style: TextStyle(fontWeight: FontWeight.w600)),
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 22),
 
-              // Recent Bills List
+              // Section 1: Overdue Payments
+              if (overdueBills.isNotEmpty || overdueEmis.isNotEmpty) ...[
+                _sectionHeader('Overdue Payments', onSeeAll: () {
+                  Navigator.pushNamed(context, AppRoutes.notifications);
+                }),
+                const SizedBox(height: 8),
+                ...overdueBills.take(3).map((b) => BillCard(
+                      bill: b,
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.billDetails, arguments: b),
+                    )),
+                ...overdueEmis.take(2).map((e) => EmiCard(
+                      emi: e,
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.emiDetails, arguments: e),
+                    )),
+                const SizedBox(height: 16),
+              ],
+
+              // Section 2: Upcoming Due Dates
+              _sectionHeader('Upcoming Due Dates', onSeeAll: () => onSwitchTab(3)),
+              const SizedBox(height: 8),
+              if (upcomingBills.isEmpty && emiProvider.upcomingEmis.isEmpty)
+                _emptyInlineCard('No upcoming due dates scheduled')
+              else ...[
+                ...upcomingBills.take(3).map((b) => BillCard(
+                      bill: b,
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.billDetails, arguments: b),
+                    )),
+                ...emiProvider.upcomingEmis.take(2).map((e) => EmiCard(
+                      emi: e,
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.emiDetails, arguments: e),
+                    )),
+              ],
+              const SizedBox(height: 16),
+
+              // Section 3: Active EMIs
+              _sectionHeader('Active EMIs', onSeeAll: () => onSwitchTab(2)),
+              const SizedBox(height: 8),
+              if (activeEmis.isEmpty)
+                _emptyInlineCard('No active EMIs added yet')
+              else
+                ...activeEmis.take(3).map((e) => EmiCard(
+                      emi: e,
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.emiDetails, arguments: e),
+                    )),
+              const SizedBox(height: 16),
+
+              // Section 4: Recent Bills
+              _sectionHeader('Recent Bills', onSeeAll: () => onSwitchTab(1)),
+              const SizedBox(height: 8),
               if (billProvider.isLoading)
                 const Center(
-                  child: Padding(
-                    padding: EdgeInsets.all(32),
-                    child: CircularProgressIndicator(),
-                  ),
+                  child: Padding(padding: EdgeInsets.all(24), child: CircularProgressIndicator()),
                 )
               else if (billProvider.recentBills.isEmpty)
-                Container(
-                  padding: const EdgeInsets.all(24),
-                  decoration: BoxDecoration(
-                    color: Colors.white,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: EmptyStateWidget(
-                    icon: Icons.receipt_long_outlined,
-                    title: 'No Bills Added Yet',
-                    description: 'Start digitizing your physical bills by capturing a photo.',
-                    actionButtonText: 'Add First Bill',
-                    onActionPressed: () => Navigator.pushNamed(context, AppRoutes.addBill),
+                Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(20),
+                    child: EmptyStateWidget(
+                      icon: Icons.receipt_long_outlined,
+                      title: 'No Bills Stored Yet',
+                      description: 'Add your first bill with or without a paper photo.',
+                      actionButtonText: 'Add First Bill',
+                      onActionPressed: () => Navigator.pushNamed(context, AppRoutes.addBill),
+                    ),
                   ),
                 )
               else
-                ListView.builder(
-                  shrinkWrap: true,
-                  physics: const NeverScrollableScrollPhysics(),
-                  itemCount: billProvider.recentBills.length,
-                  itemBuilder: (context, index) {
-                    final bill = billProvider.recentBills[index];
-                    return BillCard(
+                ...billProvider.recentBills.map((bill) => BillCard(
                       bill: bill,
-                      onTap: () {
-                        Navigator.pushNamed(
-                          context,
-                          AppRoutes.billDetails,
-                          arguments: bill,
-                        );
-                      },
-                    );
-                  },
-                ),
-
-              const SizedBox(height: 80), // Padding for FloatingActionButton
+                      onTap: () => Navigator.pushNamed(context, AppRoutes.billDetails, arguments: bill),
+                    )),
+              const SizedBox(height: 24),
             ],
           ),
         ),
@@ -192,231 +372,56 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  Widget _buildSummaryCards(BillProvider billProvider) {
+  Widget _summaryMetric(String label, String value, Color color) {
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        // Total Bill Amount Hero Card
-        Container(
-          width: double.infinity,
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            gradient: const LinearGradient(
-              colors: [AppColors.primary, AppColors.primaryLight],
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-            ),
-            borderRadius: BorderRadius.circular(20),
-            boxShadow: [
-              BoxShadow(
-                color: AppColors.primary.withOpacity(0.25),
-                blurRadius: 16,
-                offset: const Offset(0, 8),
-              ),
-            ],
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  const Text(
-                    'TOTAL BILL AMOUNT',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w700,
-                      color: Colors.white70,
-                      letterSpacing: 0.8,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withOpacity(0.15),
-                      borderRadius: BorderRadius.circular(12),
-                    ),
-                    child: Text(
-                      '${billProvider.totalBillCount} Bills',
-                      style: const TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 10),
-              Text(
-                Formatters.formatCurrency(billProvider.totalBillAmount),
-                style: const TextStyle(
-                  fontSize: 32,
-                  fontWeight: FontWeight.w900,
-                  color: Colors.white,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-
-        // Split Cards: Total Paid & Total Outstanding
-        Row(
-          children: [
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: const BoxDecoration(
-                            color: AppColors.successLight,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.check_circle_outline, size: 16, color: AppColors.success),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Total Paid',
-                          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      Formatters.formatCurrency(billProvider.totalPaidAmount),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.success,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Container(
-                padding: const EdgeInsets.all(16),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  borderRadius: BorderRadius.circular(16),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: const BoxDecoration(
-                            color: AppColors.unpaidLight,
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(Icons.pending_actions_rounded, size: 16, color: AppColors.unpaid),
-                        ),
-                        const SizedBox(width: 8),
-                        const Text(
-                          'Outstanding',
-                          style: TextStyle(fontSize: 13, color: AppColors.textSecondary, fontWeight: FontWeight.w600),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                    Text(
-                      Formatters.formatCurrency(billProvider.totalOutstandingAmount),
-                      style: const TextStyle(
-                        fontSize: 18,
-                        fontWeight: FontWeight.w800,
-                        color: AppColors.unpaid,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ],
+        Text(label, style: const TextStyle(fontSize: 12, color: AppColors.textSecondary)),
+        const SizedBox(height: 2),
+        Text(
+          value,
+          style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700, color: color),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ],
     );
   }
 
-  Widget _buildCategoryShortcuts(BuildContext context) {
-    final categoryProvider = context.watch<CategoryProvider>();
-    final categories = categoryProvider.categories;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
+  Widget _sectionHeader(String title, {VoidCallback? onSeeAll}) {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        Text(title, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+        if (onSeeAll != null)
+          TextButton(
+            onPressed: onSeeAll,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              minimumSize: Size.zero,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
+            child: const Text(
+              'See All',
+              style: TextStyle(color: AppColors.secondary, fontWeight: FontWeight.w600, fontSize: 13),
+            ),
+          ),
+      ],
+    );
+  }
+
+  Widget _emptyInlineCard(String text) {
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 18),
+        child: Row(
           children: [
-            const Text(
-              'Categories',
-              style: TextStyle(
-                fontSize: 18,
-                fontWeight: FontWeight.w700,
-                color: AppColors.textPrimary,
-              ),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pushNamed(context, AppRoutes.categories),
-              child: const Text(
-                'Manage',
-                style: TextStyle(color: AppColors.secondary, fontWeight: FontWeight.w700),
-              ),
-            ),
+            const Icon(Icons.info_outline_rounded, size: 18, color: AppColors.textMuted),
+            const SizedBox(width: 10),
+            Text(text, style: const TextStyle(fontSize: 13, color: AppColors.textSecondary)),
           ],
         ),
-        const SizedBox(height: 8),
-        SizedBox(
-          height: 42,
-          child: ListView.builder(
-            scrollDirection: Axis.horizontal,
-            itemCount: categories.length + 1,
-            itemBuilder: (context, index) {
-              if (index == 0) {
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ActionChip(
-                    label: const Text('All Bills'),
-                    backgroundColor: AppColors.primary,
-                    labelStyle: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600, fontSize: 13),
-                    onPressed: () => Navigator.pushNamed(context, AppRoutes.allBills),
-                  ),
-                );
-              }
-              final cat = categories[index - 1];
-              return Padding(
-                padding: const EdgeInsets.only(right: 8),
-                child: ActionChip(
-                  label: Text(cat.name),
-                  backgroundColor: Colors.white,
-                  surfaceTintColor: Colors.white,
-                  side: const BorderSide(color: AppColors.border),
-                  labelStyle: const TextStyle(color: AppColors.textPrimary, fontWeight: FontWeight.w600, fontSize: 13),
-                  onPressed: () {
-                    final billProvider = Provider.of<BillProvider>(context, listen: false);
-                    billProvider.setCategoryFilter(cat.id);
-                    Navigator.pushNamed(context, AppRoutes.allBills);
-                  },
-                ),
-              );
-            },
-          ),
-        ),
-      ],
+      ),
     );
   }
 }
